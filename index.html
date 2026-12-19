@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileShield | Secure File Protection</title>
+<style>
+:root{--navy:#101b35;--blue:#3157d5;--pale:#f4f7ff;--ink:#17233d;--muted:#66728a;--line:#e1e7f2;--green:#14845d}
+*{box-sizing:border-box}body{margin:0;background:#f5f7fc;color:var(--ink);font:15px Inter,Arial,sans-serif}
+header{background:var(--navy);color:white;padding:20px max(5vw,22px);display:flex;align-items:center;justify-content:space-between}
+.brand{font-size:22px;font-weight:800;letter-spacing:.2px}.brand span{color:#85a5ff}.tag{font-size:12px;color:#c5d0eb}
+main{max-width:1000px;margin:42px auto;padding:0 20px}.intro{text-align:center;margin-bottom:28px}.intro h1{font-size:32px;margin:0 0 10px}.intro p{color:var(--muted);margin:0}
+.pills{display:flex;gap:9px;justify-content:center;margin-top:18px;flex-wrap:wrap}.pill{background:#e8edff;color:#2949b4;padding:7px 12px;border-radius:30px;font-size:12px;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.card{background:white;border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 8px 26px #1b2b5010}
+.card h2{font-size:19px;margin:0 0 6px}.sub{color:var(--muted);font-size:13px;margin:0 0 20px}
+label{display:block;font-weight:700;font-size:13px;margin:15px 0 8px}
+input[type=file],input[type=password]{width:100%;border:1px solid #d6deed;border-radius:9px;padding:12px;background:white;font:14px Arial}
+button{border:0;background:var(--blue);color:white;padding:12px 18px;border-radius:9px;font-weight:700;cursor:pointer;width:100%;margin-top:17px}
+button.secondary{background:#172744}button:disabled{opacity:.55;cursor:not-allowed}
+.note{font-size:12px;line-height:1.5;color:var(--muted);background:var(--pale);padding:12px;border-radius:9px;margin-top:15px}
+.status{margin-top:13px;font-size:13px;min-height:18px;color:var(--green);font-weight:700}
+footer{text-align:center;color:#7a8498;font-size:12px;margin:28px 0 40px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.intro h1{font-size:26px}main{margin-top:28px}}
+</style></head>
+<body>
+<header><div class="brand">◈ File<span>Shield</span></div><div class="tag">CLIENT-SIDE DATA PROTECTION</div></header>
+<main>
+<section class="intro"><h1>Keep your files private.</h1><p>Encrypt sensitive files with a password. Decrypt them only when you need them.</p>
+<div class="pills"><span class="pill">AES-256-GCM</span><span class="pill">PBKDF2 key derivation</span><span class="pill">Files stay in your browser</span></div></section>
+<section class="grid">
+<div class="card"><h2>🔒 Encrypt a file</h2><p class="sub">Turn a regular file into a protected .fsafe file.</p>
+<label for="encFile">Choose a file</label><input id="encFile" type="file">
+<label for="encPass">Create a strong password</label><input id="encPass" type="password" autocomplete="new-password" placeholder="Enter encryption password">
+<button id="encryptBtn">Encrypt & download</button><div class="status" id="encStatus" aria-live="polite"></div>
+<div class="note">Your password is not uploaded or stored. Keep it safe: the encrypted file cannot be recovered if you lose it.</div></div>
+<div class="card"><h2>🔓 Decrypt a file</h2><p class="sub">Restore a .fsafe file using the original password.</p>
+<label for="decFile">Choose an encrypted .fsafe file</label><input id="decFile" type="file" accept=".fsafe,application/octet-stream">
+<label for="decPass">Enter its password</label><input id="decPass" type="password" autocomplete="current-password" placeholder="Enter original password">
+<button class="secondary" id="decryptBtn">Decrypt & download</button><div class="status" id="decStatus" aria-live="polite"></div>
+<div class="note">A wrong password or modified encrypted file will fail authentication. The original filename is restored after successful decryption.</div></div>
+</section>
+</main><footer>FileShield Capstone Project · Educational demonstration · Use a unique, strong password.</footer>
+<script>
+const enc=new TextEncoder(), dec=new TextDecoder();
+const $=id=>document.getElementById(id);
+async function derive(password,salt){
+ const material=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveKey"]);
+ return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:250000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+function download(blob,name){const a=document.createElement("a");const u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500);}
+$("encryptBtn").onclick=async()=>{
+ const f=$("encFile").files[0],pw=$("encPass").value,s=$("encStatus");s.textContent="";
+ if(!f||!pw){s.textContent="Choose a file and enter a password.";return}
+ if(pw.length<10){s.textContent="Use a password with at least 10 characters.";return}
+ try{
+  s.textContent="Encrypting…";const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await derive(pw,salt),data=await f.arrayBuffer();
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,data);
+  const nameBytes=enc.encode(f.name);if(nameBytes.length>65535)throw Error("Filename too long.");
+  const head=new Uint8Array(4+2+nameBytes.length+16+12);head.set([70,83,70,49],0);new DataView(head.buffer).setUint16(4,nameBytes.length);head.set(nameBytes,6);head.set(salt,6+nameBytes.length);head.set(iv,22+nameBytes.length);
+  const out=new Uint8Array(head.length+cipher.byteLength);out.set(head);out.set(new Uint8Array(cipher),head.length);
+  download(new Blob([out],{type:"application/octet-stream"}),f.name+".fsafe");s.textContent="Success! Encrypted file downloaded.";
+ }catch(e){s.textContent="Encryption failed: "+e.message}
+};
+$("decryptBtn").onclick=async()=>{
+ const f=$("decFile").files[0],pw=$("decPass").value,s=$("decStatus");s.textContent="";
+ if(!f||!pw){s.textContent="Choose an encrypted file and enter its password.";return}
+ try{
+  s.textContent="Decrypting…";const b=new Uint8Array(await f.arrayBuffer()),v=new DataView(b.buffer,b.byteOffset,b.byteLength);
+  if(b.length<50||String.fromCharCode(...b.slice(0,4))!=="FSF1")throw Error("This is not a valid FileShield file.");
+  const n=v.getUint16(4);if(6+n+28>=b.length)throw Error("Encrypted file is incomplete.");
+  const name=dec.decode(b.slice(6,6+n)),salt=b.slice(6+n,22+n),iv=b.slice(22+n,34+n),cipher=b.slice(34+n);
+  const key=await derive(pw,salt),plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},key,cipher);
+  download(new Blob([plain]),name||"decrypted-file");s.textContent="Success! Original file decrypted and downloaded.";
+ }catch(e){s.textContent="Decryption failed. Check the password or file integrity."}
+};
+</script></body></html>
